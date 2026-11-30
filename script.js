@@ -17,7 +17,7 @@ const startingEpisodes = {
 
 // Define the increment value for each drama
 const episodeIncrements = {
-  dramaJ2: 26, // Increment by 1
+  dramaJ2: 1, // Increment by 1
   song1: 1, // Increment by 1
 };
 
