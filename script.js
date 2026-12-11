@@ -35,6 +35,7 @@ const playPauseBtn = document.getElementById("play-pause-btn");
 const playIcon = document.getElementById("play-icon");
 const pauseIcon = document.getElementById("pause-icon");
 const stopBtn = document.getElementById("stop-btn");
+const fullscreenBtn = document.getElementById("fullscreen-btn");
 const refreshBtn = document.getElementById("refresh-btn");
 const dimOverlay = document.getElementById("dim-overlay");
 
@@ -289,6 +290,64 @@ stopBtn.addEventListener("click", () => {
   audioPlayer.currentTime = 0; // Reset to the beginning
   clearDim();
 });
+
+// Fullscreen Toggle (iPad Safari & standard browsers)
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function isFullscreenSupported() {
+  const el = document.documentElement;
+  return Boolean(
+    (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+    (el.requestFullscreen || el.webkitRequestFullscreen)
+  );
+}
+
+function updateFullscreenButton() {
+  if (!fullscreenBtn) return;
+  fullscreenBtn.textContent = getFullscreenElement() ? "退出全螢幕" : "全螢幕";
+}
+
+if (fullscreenBtn) {
+  const isStandalone =
+    window.navigator.standalone === true ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    window.matchMedia("(display-mode: standalone)").matches;
+
+  if (isStandalone) {
+    fullscreenBtn.style.display = "none";
+  } else {
+    fullscreenBtn.addEventListener("click", async () => {
+      if (!isFullscreenSupported()) {
+        alert("請使用 Safari「分享」→「加入主畫面」以全螢幕開啟");
+        return;
+      }
+      try {
+        if (getFullscreenElement()) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        } else {
+          const el = document.documentElement;
+          if (el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+          }
+        }
+      } catch (err) {
+        console.warn(`Fullscreen toggle failed: ${err.name}, ${err.message}`);
+      }
+    });
+
+    document.addEventListener("fullscreenchange", updateFullscreenButton);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+    updateFullscreenButton();
+  }
+}
 
 // Refresh Page
 refreshBtn.addEventListener("click", () => {

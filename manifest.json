@@ -1,0 +1,8 @@
+{
+  "name": "電台廣播劇",
+  "short_name": "廣播劇",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff"
+}

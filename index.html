@@ -2,9 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="電台廣播劇">
+  <link rel="manifest" href="manifest.json">
   <title>電台廣播劇</title>
-  <link rel="stylesheet" href="styles.css?v=2.1">
+  <link rel="stylesheet" href="styles.css?v=2.2">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -62,7 +67,8 @@
   <button id="stop-btn">⏹</button>
 </div>
 
-<!-- Refresh Button -->
+<!-- Fullscreen & Refresh Buttons -->
+<button id="fullscreen-btn">全螢幕</button>
 <button id="refresh-btn">重新整理</button>
 
 <!-- Auto-dim overlay during playback -->
@@ -70,7 +76,7 @@
   <div class="dim-hint">點擊任意處喚醒<br><span style="font-size: 14px; opacity: 0.7;">Tap anywhere to wake</span></div>
 </div>
   
-  <script src="script.js?v=2.321"></script>
+  <script src="script.js?v=2.322"></script>
   
 </body>
 </html>
