@@ -373,3 +373,26 @@ if (fullscreenBtn) {
 refreshBtn.addEventListener("click", () => {
   location.reload();
 });
+
+// Disable pinch-to-zoom (iPadOS Safari ignores user-scalable=no)
+["gesturestart", "gesturechange", "gestureend"].forEach((eventName) => {
+  document.addEventListener(
+    eventName,
+    (event) => {
+      event.preventDefault();
+    },
+    { passive: false }
+  );
+});
+
+["touchstart", "touchmove"].forEach((eventName) => {
+  document.addEventListener(
+    eventName,
+    (event) => {
+      if (event.touches.length > 1) {
+        event.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+});
