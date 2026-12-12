@@ -298,6 +298,33 @@ function isFullscreenSupported() {
   );
 }
 
+async function enterFullscreen() {
+  if (!isFullscreenSupported() || getFullscreenElement()) return;
+  try {
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      await el.requestFullscreen();
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    }
+  } catch (err) {
+    console.warn(`Fullscreen request failed: ${err.name}, ${err.message}`);
+  }
+}
+
+async function exitFullscreen() {
+  if (!getFullscreenElement()) return;
+  try {
+    if (document.exitFullscreen) {
+      await document.exitFullscreen();
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
+    }
+  } catch (err) {
+    console.warn(`Fullscreen exit failed: ${err.name}, ${err.message}`);
+  }
+}
+
 function updateFullscreenButton() {
   if (!fullscreenBtn) return;
   fullscreenBtn.textContent = getFullscreenElement() ? "退出全螢幕" : "全螢幕";
@@ -317,29 +344,28 @@ if (fullscreenBtn) {
         alert("請使用 Safari「分享」→「加入主畫面」以全螢幕開啟");
         return;
       }
-      try {
-        if (getFullscreenElement()) {
-          if (document.exitFullscreen) {
-            await document.exitFullscreen();
-          } else if (document.webkitExitFullscreen) {
-            document.webkitExitFullscreen();
-          }
-        } else {
-          const el = document.documentElement;
-          if (el.requestFullscreen) {
-            await el.requestFullscreen();
-          } else if (el.webkitRequestFullscreen) {
-            el.webkitRequestFullscreen();
-          }
-        }
-      } catch (err) {
-        console.warn(`Fullscreen toggle failed: ${err.name}, ${err.message}`);
+      if (getFullscreenElement()) {
+        await exitFullscreen();
+      } else {
+        await enterFullscreen();
       }
     });
 
     document.addEventListener("fullscreenchange", updateFullscreenButton);
     document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
     updateFullscreenButton();
+
+    // Attempt fullscreen on load (works in environments that allow it)
+    // and fall back to entering on the first user interaction.
+    enterFullscreen();
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (fullscreenBtn.contains(event.target)) return;
+        enterFullscreen();
+      },
+      { once: true }
+    );
   }
 }
 
