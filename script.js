@@ -169,7 +169,30 @@ audioPlayer.addEventListener("ended", () => {
   cancelDimTimer();  // Stop dim timer, but keep black screen so it doesn't suddenly flash the bright menu
 });
 
-// --- Played-episode tracking (persists across reloads via localStorage) ---
+// --- Played-episode tracking (localStorage + Firebase Realtime Database sync) ---
+const firebaseConfig = {
+  apiKey: "AIzaSyB1gPFcXBFlEYNS0kdJvermJfYXJGrVJv0",
+  authDomain: "radiodrama-1002f.firebaseapp.com",
+  databaseURL: "https://radiodrama-1002f-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "radiodrama-1002f",
+  storageBucket: "radiodrama-1002f.firebasestorage.app",
+  messagingSenderId: "312868359953",
+  appId: "1:312868359953:web:a87328832b45cee353c6b0",
+  measurementId: "G-TEBSJ8ZVVF"
+};
+
+let playedRef = null;
+if (typeof firebase !== "undefined") {
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    playedRef = firebase.database().ref("playedEpisodes");
+  } catch (err) {
+    console.warn("Firebase init failed:", err);
+  }
+}
+
 const STORAGE_KEY = "playedEpisodes";
 let playedEpisodes = loadPlayedEpisodes();
 
@@ -190,6 +213,71 @@ function savePlayedEpisodes() {
 
 function episodeKey(drama, episode) {
   return `${drama}/${episode}`;
+}
+
+function toSafeFirebaseKey(value) {
+  return value.replace(/[.#$\[\]/]/g, "_");
+}
+
+function refreshEpisodePlayedStyles() {
+  if (!activeDramaButton) return;
+  const drama = activeDramaButton.dataset.drama;
+  const episodeDiv = document.getElementById("episode-buttons");
+  if (!episodeDiv) return;
+  for (const button of episodeDiv.children) {
+    const episode = button.dataset.episode;
+    if (episode && playedEpisodes.has(episodeKey(drama, episode))) {
+      button.classList.add("episode-played");
+    }
+  }
+}
+
+function syncEpisodeToFirebase(drama, episode) {
+  if (!playedRef) return;
+  playedRef
+    .child(drama)
+    .child(toSafeFirebaseKey(episode))
+    .set(episode)
+    .catch((err) => console.warn("Firebase write failed:", err));
+}
+
+if (playedRef) {
+  let hasSyncedOnce = false;
+  playedRef.on(
+    "value",
+    (snapshot) => {
+      const data = snapshot.val();
+      if (!data && !hasSyncedOnce && playedEpisodes.size > 0) {
+        // Migrate existing localStorage history on first-ever cloud sync
+        playedEpisodes.forEach((key) => {
+          const slashIdx = key.indexOf("/");
+          if (slashIdx > 0) {
+            const drama = key.slice(0, slashIdx);
+            const episode = key.slice(slashIdx + 1);
+            syncEpisodeToFirebase(drama, episode);
+          }
+        });
+      }
+      hasSyncedOnce = true;
+
+      if (data && typeof data === "object") {
+        Object.entries(data).forEach(([drama, episodesMap]) => {
+          if (episodesMap && typeof episodesMap === "object") {
+            Object.values(episodesMap).forEach((episode) => {
+              if (typeof episode === "string") {
+                playedEpisodes.add(episodeKey(drama, episode));
+              }
+            });
+          }
+        });
+        savePlayedEpisodes();
+        refreshEpisodePlayedStyles();
+      }
+    },
+    (err) => {
+      console.warn("Firebase sync error:", err);
+    }
+  );
 }
 // ---------------------------------------------------------------------
 
@@ -239,9 +327,10 @@ function playEpisode(button, drama, episode) {
   audioPlayer.play();
   requestWakeLock();
 
-  // Record this episode as played (persists across reloads)
+  // Record this episode as played (persists locally and syncs to Firebase)
   playedEpisodes.add(episodeKey(drama, episode));
   savePlayedEpisodes();
+  syncEpisodeToFirebase(drama, episode);
   button.classList.add("episode-played");
 
   // Highlight the active episode button
