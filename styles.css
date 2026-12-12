@@ -49,6 +49,27 @@ button.active {
   color: white;
 }
 
+/* Episode grid: always 10 per row on iPads/tablets/desktops */
+#episode-buttons {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 1100px;
+  margin: 16px auto 0;
+}
+#episode-buttons button {
+  margin: 0;
+  padding: 10px 4px;
+  width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 699px) {
+  #episode-buttons {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
 /* Media query for iPads (larger font size) */
 @media (min-width: 900px) and (max-width: 1024px) and (orientation: portrait) {
   button {
