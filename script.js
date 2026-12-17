@@ -223,9 +223,11 @@ function refreshEpisodePlayedStyles() {
   if (!episodeDiv) return;
   for (const button of episodeDiv.children) {
     const episode = button.dataset.episode;
-    if (episode && playedEpisodes.has(episodeKey(drama, episode))) {
-      button.classList.add("episode-played");
-    }
+    if (!episode) continue;
+    button.classList.toggle(
+      "episode-played",
+      playedEpisodes.has(episodeKey(drama, episode))
+    );
   }
 }
 
@@ -239,37 +241,27 @@ function syncEpisodeToFirebase(drama, episode) {
 }
 
 if (playedRef) {
-  let hasSyncedOnce = false;
   playedRef.on(
     "value",
     (snapshot) => {
       const data = snapshot.val();
-      if (!data && !hasSyncedOnce && playedEpisodes.size > 0) {
-        // Migrate existing localStorage history on first-ever cloud sync
-        playedEpisodes.forEach((key) => {
-          const slashIdx = key.indexOf("/");
-          if (slashIdx > 0) {
-            const drama = key.slice(0, slashIdx);
-            const episode = key.slice(slashIdx + 1);
-            syncEpisodeToFirebase(drama, episode);
-          }
-        });
-      }
-      hasSyncedOnce = true;
+      const syncedEpisodes = new Set();
 
       if (data && typeof data === "object") {
         Object.entries(data).forEach(([drama, episodesMap]) => {
           if (episodesMap && typeof episodesMap === "object") {
             Object.values(episodesMap).forEach((episode) => {
               if (typeof episode === "string") {
-                playedEpisodes.add(episodeKey(drama, episode));
+                syncedEpisodes.add(episodeKey(drama, episode));
               }
             });
           }
         });
-        savePlayedEpisodes();
-        refreshEpisodePlayedStyles();
       }
+
+      playedEpisodes = syncedEpisodes;
+      savePlayedEpisodes();
+      refreshEpisodePlayedStyles();
     },
     (err) => {
       console.warn("Firebase sync error:", err);
