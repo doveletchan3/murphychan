@@ -11,7 +11,7 @@ const episodes = {
 
 // Define starting episodes for each drama
 const startingEpisodes = {
-  dramaQ2: 36,  // Start displaying from episode 1
+  dramaQ2: 50,  // Start displaying from episode 1
   song1: 1, // Start displaying from episode 1
 };
 
