@@ -86,6 +86,16 @@ button.active {
   margin-top: 20px;
   width: 80%;
 }
+#audio-status {
+  margin-top: 8px;
+  min-height: 22px;
+  font-size: 18px;
+  color: #b45309;
+}
+#audio-status.is-error {
+  color: #b12405;
+  font-weight: bold;
+}
 #controls {
   margin-top: 20px;
   display: flex;

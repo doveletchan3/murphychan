@@ -31,6 +31,7 @@ const episodeIncrements = {
 };
 
 const audioPlayer = document.getElementById("audio-player");
+const audioStatus = document.getElementById("audio-status");
 const playPauseBtn = document.getElementById("play-pause-btn");
 const playIcon = document.getElementById("play-icon");
 const pauseIcon = document.getElementById("pause-icon");
@@ -42,6 +43,54 @@ const dimOverlay = document.getElementById("dim-overlay");
 let activeDramaButton = null; // To track the active drama button
 let activeEpisodeButton = null; // To track the active episode button
 let isPlaying = false;
+
+// --- Audio playback retry state (handles transient CDN/Safari range errors) ---
+const MAX_AUDIO_RETRIES = 3;
+let currentTrack = null;
+let audioRetryCount = 0;
+let audioRetryTimer = null;
+let playRequestId = 0;
+
+function clearAudioRetryTimer() {
+  if (audioRetryTimer) {
+    clearTimeout(audioRetryTimer);
+    audioRetryTimer = null;
+  }
+}
+
+function setAudioStatus(message, isError = false) {
+  if (!audioStatus) return;
+  audioStatus.textContent = message;
+  audioStatus.classList.toggle("is-error", isError);
+}
+
+function getMediaErrorLabel(err) {
+  if (!err) return "UNKNOWN";
+  switch (err.code) {
+    case 1: return "ABORTED";
+    case 2: return "NETWORK";
+    case 3: return "DECODE";
+    case 4: return "SRC_NOT_SUPPORTED";
+    default: return `CODE_${err.code}`;
+  }
+}
+
+function loadAndPlayUrl(url, requestId) {
+  clearAudioRetryTimer();
+  audioPlayer.pause();
+  audioPlayer.src = url;
+  audioPlayer.load();
+
+  const playPromise = audioPlayer.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch((err) => {
+      // Ignore AbortError when user switches episodes rapidly
+      if (err && err.name === "AbortError") return;
+      if (requestId !== playRequestId) return;
+      console.warn("Audio play() rejected:", err);
+    });
+  }
+}
 
 // --- Screen Wake Lock (keeps screen awake while audio is playing) ---
 let wakeLock = null;
@@ -165,6 +214,35 @@ audioPlayer.addEventListener("pause", () => {
   pauseIcon.style.display = "none";
   releaseWakeLock();
   cancelDimTimer();
+});
+
+audioPlayer.addEventListener("playing", () => {
+  clearAudioRetryTimer();
+  audioRetryCount = 0;
+  setAudioStatus("");
+});
+
+audioPlayer.addEventListener("error", () => {
+  if (!currentTrack || !audioPlayer.getAttribute("src")) return;
+
+  const requestId = playRequestId;
+  const errLabel = getMediaErrorLabel(audioPlayer.error);
+  console.warn(`Audio error (${errLabel}) on ${currentTrack.drama}/${currentTrack.episode}`);
+
+  if (audioRetryCount < MAX_AUDIO_RETRIES) {
+    audioRetryCount += 1;
+    const attempt = audioRetryCount;
+    setAudioStatus(`載入失敗 (${errLabel})，自動重試中 (${attempt}/${MAX_AUDIO_RETRIES})...`);
+
+    clearAudioRetryTimer();
+    audioRetryTimer = setTimeout(() => {
+      if (requestId !== playRequestId || !currentTrack) return;
+      const retryUrl = `${currentTrack.baseUrl}?retry=${attempt}&t=${Date.now()}`;
+      loadAndPlayUrl(retryUrl, requestId);
+    }, 800 * attempt);
+  } else {
+    setAudioStatus(`播放失敗 (${errLabel})，請再按一次集數或按「重新整理」`, true);
+  }
 });
 
 audioPlayer.addEventListener("ended", () => {
@@ -316,13 +394,14 @@ function loadEpisodes(drama) {
 }
 
 function playEpisode(button, drama, episode) {
-  const audioPlayer = document.getElementById("audio-player");
-  audioPlayer.src = `https://raw.githubusercontent.com/doveletchan3/murphychan/main/audio/${drama}/${episode}`;
+  const baseUrl = `https://raw.githubusercontent.com/doveletchan3/murphychan/main/audio/${drama}/${episode}`;
 
-//Old version (Jun 11 2025)
-//  audioPlayer.src = `audio/${drama}/${episode}`;
+  playRequestId += 1;
+  currentTrack = { drama, episode, baseUrl };
+  audioRetryCount = 0;
+  setAudioStatus("");
 
-  audioPlayer.play();
+  loadAndPlayUrl(baseUrl, playRequestId);
   requestWakeLock();
 
   // Record this episode as played (persists locally and syncs to Firebase)
@@ -367,6 +446,8 @@ playPauseBtn.addEventListener("click", () => {
 
 // Stop Button
 stopBtn.addEventListener("click", () => {
+  clearAudioRetryTimer();
+  setAudioStatus("");
   audioPlayer.pause();
   audioPlayer.currentTime = 0; // Reset to the beginning
   clearDim();
@@ -456,9 +537,11 @@ if (fullscreenBtn) {
   }
 }
 
-// Refresh Page
+// Refresh Page (cache-busted so iPadOS Home Screen Web App fetches latest index.html)
 refreshBtn.addEventListener("click", () => {
-  location.reload();
+  const url = new URL(location.href);
+  url.searchParams.set("_r", Date.now());
+  location.replace(url.toString());
 });
 
 // Disable pinch-to-zoom (iPadOS Safari ignores user-scalable=no)
