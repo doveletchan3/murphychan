@@ -38,12 +38,29 @@ let activeDramaButton = null; // To track the active drama button
 let activeEpisodeButton = null; // To track the active episode button
 let isPlaying = false;
 
-// --- Audio playback retry state (handles transient CDN/Safari range errors) ---
-const MAX_AUDIO_RETRIES = 3;
+// --- Audio playback with multi-CDN fallback (jsDelivr primary, raw.githubusercontent fallback) ---
 let currentTrack = null;
-let audioRetryCount = 0;
+let audioSourceIndex = 0;
 let audioRetryTimer = null;
 let playRequestId = 0;
+
+function getTrackSources(drama, episode) {
+  const path = `audio/${drama}/${episode}`;
+  return [
+    {
+      label: "CDN",
+      url: `https://cdn.jsdelivr.net/gh/doveletchan3/murphychan@main/${path}`
+    },
+    {
+      label: "GitHub",
+      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/main/${path}`
+    },
+    {
+      label: "GitHub-Retry",
+      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/main/${path}?retry=1&t=${Date.now()}`
+    }
+  ];
+}
 
 function clearAudioRetryTimer() {
   if (audioRetryTimer) {
@@ -212,30 +229,43 @@ audioPlayer.addEventListener("pause", () => {
 
 audioPlayer.addEventListener("playing", () => {
   clearAudioRetryTimer();
-  audioRetryCount = 0;
   setAudioStatus("");
 });
 
-audioPlayer.addEventListener("error", () => {
+audioPlayer.addEventListener("error", async () => {
   if (!currentTrack || !audioPlayer.getAttribute("src")) return;
 
   const requestId = playRequestId;
   const errLabel = getMediaErrorLabel(audioPlayer.error);
-  console.warn(`Audio error (${errLabel}) on ${currentTrack.drama}/${currentTrack.episode}`);
+  const failedSource = currentTrack.sources[audioSourceIndex];
+  console.warn(`Audio error (${errLabel}) via ${failedSource?.label} on ${currentTrack.drama}/${currentTrack.episode}`);
 
-  if (audioRetryCount < MAX_AUDIO_RETRIES) {
-    audioRetryCount += 1;
-    const attempt = audioRetryCount;
-    setAudioStatus(`載入失敗 (${errLabel})，自動重試中 (${attempt}/${MAX_AUDIO_RETRIES})...`);
+  if (audioSourceIndex + 1 < currentTrack.sources.length) {
+    audioSourceIndex += 1;
+    const nextSource = currentTrack.sources[audioSourceIndex];
+    const delayMs = audioSourceIndex === 1 ? 0 : 1000;
+    setAudioStatus(`切換來源重試中 (${nextSource.label})...`);
 
     clearAudioRetryTimer();
-    audioRetryTimer = setTimeout(() => {
-      if (requestId !== playRequestId || !currentTrack) return;
-      const retryUrl = `${currentTrack.baseUrl}?retry=${attempt}&t=${Date.now()}`;
-      loadAndPlayUrl(retryUrl, requestId);
-    }, 800 * attempt);
+    if (delayMs === 0) {
+      loadAndPlayUrl(nextSource.url, requestId);
+    } else {
+      audioRetryTimer = setTimeout(() => {
+        if (requestId !== playRequestId || !currentTrack) return;
+        loadAndPlayUrl(nextSource.url, requestId);
+      }, delayMs);
+    }
   } else {
-    setAudioStatus(`播放失敗 (${errLabel})，請再按一次集數或按「重新整理」`, true);
+    // Check HTTP status of the last URL to help diagnose if all sources fail
+    let httpInfo = "";
+    try {
+      const resp = await fetch(failedSource.url, { method: "HEAD" });
+      httpInfo = ` / HTTP ${resp.status}`;
+    } catch (e) {
+      httpInfo = " / 無法連線";
+    }
+    if (requestId !== playRequestId) return;
+    setAudioStatus(`播放失敗 (${errLabel}${httpInfo})，請再按一次集數或按「重新整理」`, true);
   }
 });
 
@@ -388,14 +418,14 @@ function loadEpisodes(drama) {
 }
 
 function playEpisode(button, drama, episode) {
-  const baseUrl = `https://raw.githubusercontent.com/doveletchan3/murphychan/main/audio/${drama}/${episode}`;
+  const sources = getTrackSources(drama, episode);
 
   playRequestId += 1;
-  currentTrack = { drama, episode, baseUrl };
-  audioRetryCount = 0;
+  currentTrack = { drama, episode, sources };
+  audioSourceIndex = 0;
   setAudioStatus("");
 
-  loadAndPlayUrl(baseUrl, playRequestId);
+  loadAndPlayUrl(sources[0].url, playRequestId);
   requestWakeLock();
 
   // Record this episode as played (persists locally and syncs to Firebase)
