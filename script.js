@@ -52,11 +52,14 @@ let isPlaying = false;
 
 // --- Audio playback with multi-CDN fallback (exact-commit jsDelivr -> raw GitHub -> Blob audio/mpeg) ---
 // Replaced automatically by .github/workflows/deploy.yml on each push to main
+const APP_VERSION = "2.352";
 const GITHUB_REF = "__GITHUB_SHA__".startsWith("__") ? "main" : "__GITHUB_SHA__";
+const SOURCE_LOAD_TIMEOUT_MS = 8000;
 
 let currentTrack = null;
 let audioSourceIndex = 0;
 let audioRetryTimer = null;
+let audioLoadTimeout = null;
 let playRequestId = 0;
 let currentBlobUrl = null;
 
@@ -93,6 +96,10 @@ function clearAudioRetryTimer() {
     clearTimeout(audioRetryTimer);
     audioRetryTimer = null;
   }
+  if (audioLoadTimeout) {
+    clearTimeout(audioLoadTimeout);
+    audioLoadTimeout = null;
+  }
 }
 
 function setAudioStatus(message, isError = false) {
@@ -100,6 +107,9 @@ function setAudioStatus(message, isError = false) {
   audioStatus.textContent = message;
   audioStatus.classList.toggle("is-error", isError);
 }
+
+// Show version briefly on load so we can confirm iPad Home Screen app updated
+setAudioStatus(`v${APP_VERSION}`);
 
 function getMediaErrorLabel(err) {
   if (!err) return "UNKNOWN";
@@ -112,12 +122,57 @@ function getMediaErrorLabel(err) {
   }
 }
 
-function loadAndPlayUrl(url, requestId, isBlob = false) {
+async function tryNextSource(requestId, reasonLabel) {
+  if (requestId !== playRequestId || !currentTrack) return;
+
+  const failedSource = currentTrack.sources[audioSourceIndex];
+  if (audioSourceIndex + 1 < currentTrack.sources.length) {
+    audioSourceIndex += 1;
+    const nextSource = currentTrack.sources[audioSourceIndex];
+    setAudioStatus(`切換來源 (${nextSource.label})...`);
+
+    clearAudioRetryTimer();
+    if (nextSource.type === "blob") {
+      try {
+        await loadAndPlayAsBlob(nextSource.url, requestId);
+      } catch (e) {
+        if (requestId !== playRequestId) return;
+        setAudioStatus(`播放失敗 (${reasonLabel} / ${e.message}) [v${APP_VERSION}]`, true);
+      }
+    } else {
+      loadAndPlayUrl(nextSource.url, requestId, false, nextSource.label);
+    }
+  } else {
+    let httpInfo = "";
+    try {
+      const resp = await fetch(failedSource.url, { method: "HEAD" });
+      httpInfo = ` / HTTP ${resp.status}`;
+    } catch (e) {
+      httpInfo = " / 無法連線";
+    }
+    if (requestId !== playRequestId) return;
+    setAudioStatus(`播放失敗 (${reasonLabel}${httpInfo}) [v${APP_VERSION}]，請再按一次或按「重新整理」`, true);
+  }
+}
+
+function loadAndPlayUrl(url, requestId, isBlob = false, sourceLabel = "CDN") {
   clearAudioRetryTimer();
   if (!isBlob) revokeCurrentBlobUrl();
+  setAudioStatus(`載入中 (${sourceLabel})...`);
   audioPlayer.pause();
   audioPlayer.src = url;
   audioPlayer.load();
+
+  // If a CDN hangs without firing an error event, auto-fallback after timeout
+  if (!isBlob) {
+    audioLoadTimeout = setTimeout(() => {
+      if (requestId !== playRequestId) return;
+      if (audioPlayer.readyState < 2) {
+        console.warn(`Audio load timeout (${sourceLabel})`);
+        tryNextSource(requestId, "TIMEOUT");
+      }
+    }, SOURCE_LOAD_TIMEOUT_MS);
+  }
 
   const playPromise = audioPlayer.play();
   if (playPromise && typeof playPromise.catch === "function") {
@@ -126,6 +181,11 @@ function loadAndPlayUrl(url, requestId, isBlob = false) {
       if (err && err.name === "AbortError") return;
       if (requestId !== playRequestId) return;
       console.warn("Audio play() rejected:", err);
+      if (err && err.name === "NotAllowedError") {
+        setAudioStatus("已載入，請按 ▶ 播放");
+      } else {
+        setAudioStatus(`無法播放 (${err ? err.name : "ERROR"}) [v${APP_VERSION}]`, true);
+      }
     });
   }
 }
@@ -142,7 +202,7 @@ async function loadAndPlayAsBlob(url, requestId) {
   revokeCurrentBlobUrl();
   const blob = new Blob([buf], { type: "audio/mpeg" });
   currentBlobUrl = URL.createObjectURL(blob);
-  loadAndPlayUrl(currentBlobUrl, requestId, true);
+  loadAndPlayUrl(currentBlobUrl, requestId, true, "相容模式");
 }
 
 // --- Screen Wake Lock (keeps screen awake while audio is playing) ---
@@ -282,34 +342,7 @@ audioPlayer.addEventListener("error", async () => {
   const failedSource = currentTrack.sources[audioSourceIndex];
   console.warn(`Audio error (${errLabel}) via ${failedSource?.label} on ${currentTrack.drama}/${currentTrack.episode}`);
 
-  if (audioSourceIndex + 1 < currentTrack.sources.length) {
-    audioSourceIndex += 1;
-    const nextSource = currentTrack.sources[audioSourceIndex];
-    setAudioStatus(`切換來源重試中 (${nextSource.label})...`);
-
-    clearAudioRetryTimer();
-    if (nextSource.type === "blob") {
-      try {
-        await loadAndPlayAsBlob(nextSource.url, requestId);
-      } catch (e) {
-        if (requestId !== playRequestId) return;
-        setAudioStatus(`播放失敗 (${errLabel} / ${e.message})，請再按一次集數或按「重新整理」`, true);
-      }
-    } else {
-      loadAndPlayUrl(nextSource.url, requestId);
-    }
-  } else {
-    // Check HTTP status of the last URL to help diagnose if all sources fail
-    let httpInfo = "";
-    try {
-      const resp = await fetch(failedSource.url, { method: "HEAD" });
-      httpInfo = ` / HTTP ${resp.status}`;
-    } catch (e) {
-      httpInfo = " / 無法連線";
-    }
-    if (requestId !== playRequestId) return;
-    setAudioStatus(`播放失敗 (${errLabel}${httpInfo})，請再按一次集數或按「重新整理」`, true);
-  }
+  await tryNextSource(requestId, errLabel);
 });
 
 audioPlayer.addEventListener("ended", () => {
@@ -466,9 +499,8 @@ function playEpisode(button, drama, episode) {
   playRequestId += 1;
   currentTrack = { drama, episode, sources };
   audioSourceIndex = 0;
-  setAudioStatus("");
 
-  loadAndPlayUrl(sources[0].url, playRequestId);
+  loadAndPlayUrl(sources[0].url, playRequestId, false, sources[0].label);
   requestWakeLock();
 
   // Record this episode as played (persists locally and syncs to Firebase)
