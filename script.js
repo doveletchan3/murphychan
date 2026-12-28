@@ -50,9 +50,9 @@ let activeDramaButton = null; // To track the active drama button
 let activeEpisodeButton = null; // To track the active episode button
 let isPlaying = false;
 
-// --- Audio playback with multi-CDN fallback (exact-commit jsDelivr -> raw GitHub -> Blob audio/mpeg) ---
+// --- Audio playback (GitHub Pages primary -> exact-commit jsDelivr -> raw GitHub -> Blob fallback) ---
 // Replaced automatically by .github/workflows/deploy.yml on each push to main
-const APP_VERSION = "2.352";
+const APP_VERSION = "2.353";
 const GITHUB_REF = "__GITHUB_SHA__".startsWith("__") ? "main" : "__GITHUB_SHA__";
 const SOURCE_LOAD_TIMEOUT_MS = 8000;
 
@@ -73,6 +73,11 @@ function revokeCurrentBlobUrl() {
 function getTrackSources(drama, episode) {
   const path = `audio/${drama}/${episode}`;
   return [
+    {
+      label: "Pages",
+      type: "url",
+      url: path
+    },
     {
       label: "CDN",
       type: "url",

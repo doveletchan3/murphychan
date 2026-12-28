@@ -1,4 +1,4 @@
-name: GitHub Pages Deployment (Excludes audio)
+name: GitHub Pages Deployment (Active audio only)
 
 on:
   push:
@@ -21,27 +21,97 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repo excluding /audio
+      - name: Checkout repo
         uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            index.html
-            script.js
-            styles.css
-            GenNum.html
-            .github
-          sparse-checkout-cone-mode: false
+          fetch-depth: 1
 
-      - name: Inject commit SHA for instant CDN cache-busting
-        run: sed -i "s/__GITHUB_SHA__/${{ github.sha }}/g" script.js
+      - name: Stage site with only active audio episodes
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const outDir = '_site';
+          fs.rmSync(outDir, { recursive: true, force: true });
+          fs.mkdirSync(outDir, { recursive: true });
+
+          // 1. Copy static web files
+          const staticFiles = [
+            'index.html',
+            'script.js',
+            'styles.css',
+            'manifest.json',
+            'apple-touch-icon.png',
+            'icon-512.png',
+            'GenNum.html',
+          ];
+          for (const f of staticFiles) {
+            if (fs.existsSync(f)) {
+              fs.copyFileSync(f, path.join(outDir, f));
+            }
+          }
+
+          // 2. Inject commit SHA into staged script.js (for CDN fallback)
+          const stagedScriptPath = path.join(outDir, 'script.js');
+          const sha = process.env.GITHUB_SHA || 'main';
+          const scriptContent = fs.readFileSync(stagedScriptPath, 'utf8').replace(/__GITHUB_SHA__/g, sha);
+          fs.writeFileSync(stagedScriptPath, scriptContent);
+
+          // 3. Find uncommented active dramas in index.html
+          const htmlNoComments = fs.readFileSync('index.html', 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+          const activeDramas = new Set();
+          for (const m of htmlNoComments.matchAll(/data-drama="([^"]+)"/g)) {
+            activeDramas.add(m[1]);
+          }
+
+          // 4. Parse episodes map from script.js
+          const epBlockMatch = scriptContent.match(/const\s+episodes\s*=\s*\{([\s\S]*?)\};/);
+          if (!epBlockMatch) throw new Error('Could not parse episodes object in script.js');
+          const epBlock = epBlockMatch[1];
+
+          let totalBytes = 0;
+          let totalFiles = 0;
+
+          for (const drama of activeDramas) {
+            const re = new RegExp(`(?:^|\\n)\\s*${drama}\\s*:\\s*\\[([^\\]]*)\\]`);
+            const match = epBlock.match(re);
+            if (!match) {
+              console.warn(`Warning: drama "${drama}" not found in episodes map`);
+              continue;
+            }
+            const files = [...match[1].matchAll(/"([^"]+)"/g)].map(x => x[1]);
+            let dramaFiles = 0;
+            for (const file of files) {
+              const src = path.join('audio', drama, file);
+              if (fs.existsSync(src)) {
+                const dst = path.join(outDir, 'audio', drama, file);
+                fs.mkdirSync(path.dirname(dst), { recursive: true });
+                fs.copyFileSync(src, dst);
+                totalBytes += fs.statSync(src).size;
+                totalFiles += 1;
+                dramaFiles += 1;
+              } else {
+                console.warn(`Warning: missing audio file ${src}`);
+              }
+            }
+            console.log(`Staged ${drama}: ${dramaFiles} files`);
+          }
+
+          const totalMB = (totalBytes / (1024 * 1024)).toFixed(1);
+          console.log(`Total active audio staged: ${totalFiles} files (${totalMB} MB)`);
+          if (totalBytes > 950 * 1024 * 1024) {
+            console.warn(`WARNING: Staged audio (${totalMB} MB) is close to GitHub Pages 1 GB limit!`);
+          }
+          EOF
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload site (excluding audio)
+      - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment
