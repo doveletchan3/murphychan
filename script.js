@@ -1,7 +1,7 @@
 const episodes = {
   dramaT2: ["35.mp3", "36.mp3", "37.mp3", "38.mp3", "39.mp3", "40.mp3", "41.mp3", "42.mp3", "43.mp3", "44.mp3", "45.mp3", "46.mp3"],
-  dramaU1: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3", "19.mp3", "20.mp3", "21.mp3", "22.mp3", "23.mp3", "24.mp3", "25.mp3", "26.mp3"],
-  dramaV1: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3"],
+  dramaU: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3", "19.mp3", "20.mp3", "21.mp3", "22.mp3", "23.mp3", "24.mp3", "25.mp3", "26.mp3"],
+  dramaV: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3"],
   dramaW: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3", "19.mp3", "20.mp3"],
   dramaX: ["01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3", "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3", "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3", "18.mp3", "19.mp3", "20.mp3", "21.mp3"],
   song1: ["01.mp3","02.mp3"],
@@ -19,8 +19,8 @@ const episodes = {
 // Define starting episodes for each drama
 const startingEpisodes = {
   dramaT2: 35,  // Start displaying from episode 1
-  dramaU1: 1,  // Start displaying from episode 1
-  dramaV1: 1,  // Start displaying from episode 1
+  dramaU: 1,  // Start displaying from episode 1
+  dramaV: 1,  // Start displaying from episode 1
   dramaW: 1,  // Start displaying from episode 1
   dramaX: 1,  // Start displaying from episode 1
   song1: 1, // Start displaying from episode 1
@@ -29,8 +29,8 @@ const startingEpisodes = {
 // Define the increment value for each drama
 const episodeIncrements = {
   dramaT2: 1, // Increment by 1
-  dramaU1: 1, // Increment by 1
-  dramaV1: 1, // Increment by 1
+  dramaU: 1, // Increment by 1
+  dramaV: 1, // Increment by 1
   dramaW: 1, // Increment by 1
   dramaX: 1, // Increment by 1  
   song1: 1, // Increment by 1
@@ -50,26 +50,40 @@ let activeDramaButton = null; // To track the active drama button
 let activeEpisodeButton = null; // To track the active episode button
 let isPlaying = false;
 
-// --- Audio playback with multi-CDN fallback (jsDelivr primary, raw.githubusercontent fallback) ---
+// --- Audio playback with multi-CDN fallback (exact-commit jsDelivr -> raw GitHub -> Blob audio/mpeg) ---
+// Replaced automatically by .github/workflows/deploy.yml on each push to main
+const GITHUB_REF = "__GITHUB_SHA__".startsWith("__") ? "main" : "__GITHUB_SHA__";
+
 let currentTrack = null;
 let audioSourceIndex = 0;
 let audioRetryTimer = null;
 let playRequestId = 0;
+let currentBlobUrl = null;
+
+function revokeCurrentBlobUrl() {
+  if (currentBlobUrl) {
+    URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+  }
+}
 
 function getTrackSources(drama, episode) {
   const path = `audio/${drama}/${episode}`;
   return [
     {
       label: "CDN",
-      url: `https://cdn.jsdelivr.net/gh/doveletchan3/murphychan@main/${path}`
+      type: "url",
+      url: `https://cdn.jsdelivr.net/gh/doveletchan3/murphychan@${GITHUB_REF}/${path}`
     },
     {
       label: "GitHub",
-      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/main/${path}`
+      type: "url",
+      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/${GITHUB_REF}/${path}`
     },
     {
-      label: "GitHub-Retry",
-      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/main/${path}?retry=1&t=${Date.now()}`
+      label: "GitHub-Blob",
+      type: "blob",
+      url: `https://raw.githubusercontent.com/doveletchan3/murphychan/${GITHUB_REF}/${path}`
     }
   ];
 }
@@ -98,8 +112,9 @@ function getMediaErrorLabel(err) {
   }
 }
 
-function loadAndPlayUrl(url, requestId) {
+function loadAndPlayUrl(url, requestId, isBlob = false) {
   clearAudioRetryTimer();
+  if (!isBlob) revokeCurrentBlobUrl();
   audioPlayer.pause();
   audioPlayer.src = url;
   audioPlayer.load();
@@ -113,6 +128,21 @@ function loadAndPlayUrl(url, requestId) {
       console.warn("Audio play() rejected:", err);
     });
   }
+}
+
+async function loadAndPlayAsBlob(url, requestId) {
+  clearAudioRetryTimer();
+  setAudioStatus("下載音訊中 (相容模式)...");
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+  const buf = await resp.arrayBuffer();
+  if (requestId !== playRequestId) return;
+  revokeCurrentBlobUrl();
+  const blob = new Blob([buf], { type: "audio/mpeg" });
+  currentBlobUrl = URL.createObjectURL(blob);
+  loadAndPlayUrl(currentBlobUrl, requestId, true);
 }
 
 // --- Screen Wake Lock (keeps screen awake while audio is playing) ---
@@ -255,17 +285,18 @@ audioPlayer.addEventListener("error", async () => {
   if (audioSourceIndex + 1 < currentTrack.sources.length) {
     audioSourceIndex += 1;
     const nextSource = currentTrack.sources[audioSourceIndex];
-    const delayMs = audioSourceIndex === 1 ? 0 : 1000;
     setAudioStatus(`切換來源重試中 (${nextSource.label})...`);
 
     clearAudioRetryTimer();
-    if (delayMs === 0) {
-      loadAndPlayUrl(nextSource.url, requestId);
+    if (nextSource.type === "blob") {
+      try {
+        await loadAndPlayAsBlob(nextSource.url, requestId);
+      } catch (e) {
+        if (requestId !== playRequestId) return;
+        setAudioStatus(`播放失敗 (${errLabel} / ${e.message})，請再按一次集數或按「重新整理」`, true);
+      }
     } else {
-      audioRetryTimer = setTimeout(() => {
-        if (requestId !== playRequestId || !currentTrack) return;
-        loadAndPlayUrl(nextSource.url, requestId);
-      }, delayMs);
+      loadAndPlayUrl(nextSource.url, requestId);
     }
   } else {
     // Check HTTP status of the last URL to help diagnose if all sources fail

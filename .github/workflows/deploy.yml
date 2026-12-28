@@ -32,6 +32,9 @@ jobs:
             .github
           sparse-checkout-cone-mode: false
 
+      - name: Inject commit SHA for instant CDN cache-busting
+        run: sed -i "s/__GITHUB_SHA__/${{ github.sha }}/g" script.js
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
